@@ -23,24 +23,29 @@ func NewHTTPDownloader(timeout time.Duration) *HTTPDownloader {
 	}
 }
 
-func (d *HTTPDownloader) Download(ctx context.Context, rawURL, outputDir string) (string, error) {
+func (d *HTTPDownloader) Download(ctx context.Context, rawURL, outputDir string) (Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(runCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return "", fmt.Errorf("create request: %w", err)
+		return Result{}, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("User-Agent", "audio-to-opus-bot/1.0")
 
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("download failed: %w", err)
+		return Result{}, fmt.Errorf("download failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("download failed: HTTP %d", resp.StatusCode)
+		return Result{}, fmt.Errorf("download failed: HTTP %d", resp.StatusCode)
+	}
+
+	originalName := OriginalNameFromContentDisposition(resp.Header.Get("Content-Disposition"))
+	if originalName == "" {
+		originalName = OriginalNameFromURL(rawURL)
 	}
 
 	ext := extensionFromResponse(rawURL, resp)
@@ -48,15 +53,18 @@ func (d *HTTPDownloader) Download(ctx context.Context, rawURL, outputDir string)
 
 	file, err := os.Create(outputPath)
 	if err != nil {
-		return "", fmt.Errorf("create output file: %w", err)
+		return Result{}, fmt.Errorf("create output file: %w", err)
 	}
 	defer file.Close()
 
 	if _, err := io.Copy(file, resp.Body); err != nil {
-		return "", fmt.Errorf("write output file: %w", err)
+		return Result{}, fmt.Errorf("write output file: %w", err)
 	}
 
-	return outputPath, nil
+	return Result{
+		Path:         outputPath,
+		OriginalName: originalName,
+	}, nil
 }
 
 func extensionFromResponse(rawURL string, resp *http.Response) string {

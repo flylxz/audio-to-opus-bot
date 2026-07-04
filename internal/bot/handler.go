@@ -151,14 +151,14 @@ func (h *Handler) processConversion(chatID int64, rawURL string, preset converte
 
 	ctx := context.Background()
 
-	sourcePath, err := h.downloadSource(ctx, rawURL, jobDir)
+	download, err := h.downloadSource(ctx, rawURL, jobDir)
 	if err != nil {
 		h.logger.Error("download failed", "url", rawURL, "error", err)
 		h.sendText(chatID, fmt.Sprintf("Download failed: %s", userFacingError(err)))
 		return
 	}
 
-	outputPath, err := h.converter.ToOpus(ctx, sourcePath, jobDir, preset)
+	outputPath, err := h.converter.ToOpus(ctx, download.Path, jobDir, preset)
 	if err != nil {
 		h.logger.Error("conversion failed", "error", err)
 		h.sendText(chatID, fmt.Sprintf("Conversion failed: %s", userFacingError(err)))
@@ -176,9 +176,21 @@ func (h *Handler) processConversion(chatID int64, rawURL string, preset converte
 		return
 	}
 
-	doc := tgbotapi.NewDocument(chatID, tgbotapi.FilePath(outputPath))
+	outputName := downloader.OutputOpusName(download.OriginalName)
+
+	file, err := os.Open(outputPath)
+	if err != nil {
+		h.logger.Error("failed to open output", "error", err)
+		h.sendText(chatID, "Conversion finished but the output file could not be read.")
+		return
+	}
+	defer file.Close()
+
+	doc := tgbotapi.NewDocument(chatID, tgbotapi.FileReader{
+		Name:   outputName,
+		Reader: file,
+	})
 	doc.Caption = fmt.Sprintf("Opus (%s)", preset.Label)
-	doc.FileName = "converted.opus"
 
 	if _, err := h.api.Send(doc); err != nil {
 		h.logger.Error("failed to send document", "error", err)
@@ -186,10 +198,10 @@ func (h *Handler) processConversion(chatID int64, rawURL string, preset converte
 	}
 }
 
-func (h *Handler) downloadSource(ctx context.Context, rawURL, jobDir string) (string, error) {
+func (h *Handler) downloadSource(ctx context.Context, rawURL, jobDir string) (downloader.Result, error) {
 	urlType, err := downloader.Classify(rawURL)
 	if err != nil {
-		return "", err
+		return downloader.Result{}, err
 	}
 
 	switch urlType {

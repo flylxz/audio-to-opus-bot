@@ -19,9 +19,14 @@ func NewYouTubeDownloader(timeout time.Duration) *YouTubeDownloader {
 	return &YouTubeDownloader{timeout: timeout}
 }
 
-func (d *YouTubeDownloader) Download(ctx context.Context, rawURL, outputDir string) (string, error) {
+func (d *YouTubeDownloader) Download(ctx context.Context, rawURL, outputDir string) (Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
+
+	title, err := d.fetchTitle(runCtx, rawURL)
+	if err != nil {
+		title = "youtube-audio"
+	}
 
 	outputTemplate := filepath.Join(outputDir, "source.%(ext)s")
 	args := []string{
@@ -41,15 +46,40 @@ func (d *YouTubeDownloader) Download(ctx context.Context, rawURL, outputDir stri
 		if detail == "" {
 			detail = err.Error()
 		}
-		return "", fmt.Errorf("yt-dlp failed: %s", detail)
+		return Result{}, fmt.Errorf("yt-dlp failed: %s", detail)
 	}
 
 	path, err := findDownloadedFile(outputDir)
 	if err != nil {
-		return "", err
+		return Result{}, err
 	}
 
-	return path, nil
+	return Result{
+		Path:         path,
+		OriginalName: title,
+	}, nil
+}
+
+func (d *YouTubeDownloader) fetchTitle(ctx context.Context, rawURL string) (string, error) {
+	cmd := exec.CommandContext(ctx, "yt-dlp", "--print", "title", "--no-playlist", rawURL)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		detail := stderr.String()
+		if detail == "" {
+			detail = err.Error()
+		}
+		return "", fmt.Errorf("yt-dlp title lookup failed: %s", detail)
+	}
+
+	title := SanitizeFileName(strings.TrimSpace(stdout.String()))
+	if title == "" {
+		return "", fmt.Errorf("yt-dlp returned empty title")
+	}
+
+	return title, nil
 }
 
 func findDownloadedFile(dir string) (string, error) {
