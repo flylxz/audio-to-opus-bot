@@ -4,7 +4,7 @@ WORKDIR /src
 COPY go.mod ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /bot ./cmd/bot
+RUN go mod tidy && CGO_ENABLED=0 go build -o /bot ./cmd/bot
 
 FROM debian:bookworm-slim
 
