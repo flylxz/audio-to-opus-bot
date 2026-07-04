@@ -1,0 +1,16 @@
+# Binaries
+/bot
+*.exe
+
+# Environment
+.env
+
+# Go
+/vendor/
+
+# Temp
+*.opus
+*.wav
+*.mp3
+# Added by code-review-graph
+.code-review-graph/
